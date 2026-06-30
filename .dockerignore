@@ -1,0 +1,10 @@
+.git
+.conduit
+node_modules
+dist
+backend/dist
+backend/build
+**/__pycache__
+*.pdf
+*.spec
+build/icon.ico

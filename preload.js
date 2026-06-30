@@ -2,7 +2,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("api", {
   savePdf: (buffer) => ipcRenderer.invoke("save-pdf", buffer),
-  openCsv: () => ipcRenderer.invoke("open-csv"),
+  openSpreadsheet: () => ipcRenderer.invoke("open-spreadsheet"),
   openGuide: () => ipcRenderer.invoke("open-guide"),
   openExamples: () => ipcRenderer.invoke("open-examples"),
   downloadExample: (name) => ipcRenderer.invoke("download-example", name),

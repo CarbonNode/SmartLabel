@@ -124,6 +124,11 @@ function getPromptGuidePath() {
 
 const EXAMPLES = [
   {
+    file: "k1_cells.csv",
+    name: "K1 Cells (Letter+Number)",
+    description: "Anita's layout: prefix + cell like K1-A1 … K1-D16. No arrows. 64 labels. You can also drop the .xlsx straight in.",
+  },
+  {
     file: "k2_locations_with_arrows.csv",
     name: "K2 Aisles — Full Set",
     description: "All locations across K2 aisles 02–04 (and friends), every level 1/2/3 with mixed UP/DOWN arrows. ~1,656 labels — the bulk warehouse use case.",
@@ -395,16 +400,24 @@ ipcMain.handle("open-guide", async () => {
   return true;
 });
 
-// Handle CSV file open dialog
-ipcMain.handle("open-csv", async () => {
+// Handle spreadsheet open dialog (CSV/TXT read as text; XLSX returned as
+// base64 for the backend to parse).
+ipcMain.handle("open-spreadsheet", async () => {
   const { filePaths } = await dialog.showOpenDialog(mainWindow, {
-    filters: [{ name: "CSV Files", extensions: ["csv", "txt"] }],
+    filters: [
+      { name: "Spreadsheets", extensions: ["csv", "txt", "xlsx"] },
+      { name: "CSV / Text", extensions: ["csv", "txt"] },
+      { name: "Excel", extensions: ["xlsx"] },
+    ],
     properties: ["openFile"],
   });
-  if (filePaths && filePaths.length > 0) {
-    return fs.readFileSync(filePaths[0], "utf-8");
+  if (!filePaths || filePaths.length === 0) return null;
+  const filePath = filePaths[0];
+  const name = path.basename(filePath);
+  if (/\.xlsx$/i.test(filePath)) {
+    return { kind: "xlsx", name, base64: fs.readFileSync(filePath).toString("base64") };
   }
-  return null;
+  return { kind: "text", name, text: fs.readFileSync(filePath, "utf-8") };
 });
 
 // Handle save dialog from renderer

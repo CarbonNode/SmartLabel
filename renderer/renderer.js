@@ -1,4 +1,6 @@
-const API_BASE = "http://127.0.0.1:5555/api";
+// Desktop talks to the locally-spawned backend; the hosted web build overrides
+// this with a same-origin "/api" via web-api.js (window.SMARTLABEL_API_BASE).
+const API_BASE = (typeof window !== "undefined" && window.SMARTLABEL_API_BASE) || "http://127.0.0.1:5555/api";
 
 // --- State ---
 let csvLocations = null; // holds parsed CSV data when in CSV mode
@@ -33,31 +35,80 @@ function switchTab(mode) {
 
 // --- CSV parsing ---
 
-function parseCsvText(text) {
-  const lines = text.split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+const ARROW_KEYWORDS = { UP: "up", DOWN: "down", NONE: "none" };
+
+// Turn a grid of rows (each an array of cell strings) into locations.
+// Handles every spreadsheet shape we accept:
+//   K2-02-018-1, DOWN   -> code "K2-02-018-1", arrow down   (Location,Arrow)
+//   K2-EW-001, NONE     -> code "K2-EW-001",   arrow none
+//   K1, A1              -> code "K1-A1",        arrow none   (Anita's 2-column sheet)
+//   K1-A1               -> code "K1-A1",        arrow none   (single column of full codes)
+// Rule: if the LAST cell is an arrow keyword it's the arrow; the remaining
+// cells are joined with "-" to form the code. Otherwise every cell is part of
+// the code and the arrow defaults to none.
+function rowsToLocations(rows) {
   const locations = [];
+  for (const rawCells of rows) {
+    const cells = rawCells.map((c) => String(c).trim()).filter((c) => c.length > 0);
+    if (cells.length === 0) continue;
+    // Skip a "Location,Arrow" style header row.
+    if (cells[0].toLowerCase() === "location") continue;
 
-  for (const line of lines) {
-    // Skip header
-    if (line.toLowerCase().startsWith("location")) continue;
-
-    const parts = line.split(",");
-    if (parts.length >= 2) {
-      const code = parts[0].trim().toUpperCase();
-      const rawArrow = parts[1].trim().toUpperCase();
-      const arrow = rawArrow === "UP" ? "up" : rawArrow === "NONE" ? "none" : "down";
-      if (code) {
-        locations.push({ code, arrow });
-      }
+    let arrow = "none";
+    let codeCells = cells;
+    const last = cells[cells.length - 1].toUpperCase();
+    if (cells.length >= 2 && ARROW_KEYWORDS[last] !== undefined) {
+      arrow = ARROW_KEYWORDS[last];
+      codeCells = cells.slice(0, -1);
     }
+    const code = codeCells.join("-").toUpperCase();
+    if (code) locations.push({ code, arrow });
   }
   return locations;
 }
 
+function parseCsvText(text) {
+  const rows = text
+    .split(/\r?\n/)
+    .filter((l) => l.trim().length > 0)
+    .map((l) => l.split(","));
+  return rowsToLocations(rows);
+}
+
+// Parse an .xlsx (or text) file's bytes via the Python backend, which extracts
+// the raw grid; we then apply the same row -> location mapping as CSV.
+async function parseSpreadsheetBase64(base64) {
+  const res = await fetch(`${API_BASE}/parse-spreadsheet`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contentBase64: base64 }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || "Could not read that spreadsheet.");
+  }
+  const data = await res.json();
+  return rowsToLocations(data.rows || []);
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
 function loadCsvData(text) {
-  csvLocations = parseCsvText(text);
-  if (csvLocations.length === 0) {
-    setStatus("No valid locations found in CSV.");
+  loadCsvLocations(parseCsvText(text));
+}
+
+function loadCsvLocations(locations) {
+  csvLocations = locations;
+  if (!csvLocations || csvLocations.length === 0) {
+    setStatus("No valid locations found in that file.");
     csvLocations = null;
     return;
   }
@@ -93,22 +144,49 @@ function csvDragLeave(e) {
   e.currentTarget.classList.remove("drag-over");
 }
 
+function isXlsxName(name) {
+  return /\.xlsx$/i.test(name || "");
+}
+
 function csvDrop(e) {
   e.preventDefault();
   e.currentTarget.classList.remove("drag-over");
   const file = e.dataTransfer.files[0];
-  if (file) {
-    const reader = new FileReader();
+  if (!file) return;
+  const reader = new FileReader();
+  if (isXlsxName(file.name)) {
+    reader.onload = async (ev) => {
+      try {
+        loadCsvLocations(await parseSpreadsheetBase64(arrayBufferToBase64(ev.target.result)));
+      } catch (err) {
+        setStatus(err.message || "Could not read that spreadsheet.");
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  } else {
     reader.onload = (ev) => loadCsvData(ev.target.result);
     reader.readAsText(file);
   }
 }
 
-async function csvBrowse() {
-  const text = await window.api.openCsv();
-  if (text) {
-    loadCsvData(text);
+// Shared "open file" flow for the Browse button and the bulk-tab upload.
+async function importFromDialog(switchToCsvTab) {
+  const r = await window.api.openSpreadsheet();
+  if (!r) return;
+  if (switchToCsvTab) switchTab("csv");
+  try {
+    if (r.kind === "xlsx") {
+      loadCsvLocations(await parseSpreadsheetBase64(r.base64));
+    } else {
+      loadCsvData(r.text || "");
+    }
+  } catch (err) {
+    setStatus(err.message || "Could not read that file.");
   }
+}
+
+async function csvBrowse() {
+  return importFromDialog(false);
 }
 
 // --- Bulk paste DSL ---
@@ -132,6 +210,11 @@ function parseLoc(s) {
   if (parts.length === 3) {
     return { prefix: parts[0], zone: parts[1], number: parts[2], shape: 3 };
   }
+  if (parts.length === 2) {
+    // Cell shape: prefix + fused letter/number cell like "A1" (e.g. K1-A1).
+    const m = parts[1].match(/^([A-Z]+)(\d+)$/);
+    if (m) return { prefix: parts[0], letter: m[1], number: m[2], shape: "cell" };
+  }
   return null;
 }
 
@@ -149,6 +232,27 @@ function expandRange(startStr, endStr, modifier, arrowRules, arrowOverride, leve
       if (modifier === "even" && n % 2 !== 0) continue;
       if (modifier === "odd" && n % 2 === 0) continue;
       out.push({ code: `${s.prefix}-${s.zone}-${pad(n, 3)}`, arrow: arrowOverride || "none" });
+    }
+    return out;
+  }
+
+  if (s.shape === "cell") {
+    // Cell range (e.g. K1-A1 THRU K1-D16). Number OUTER, letter INNER so the
+    // output matches the spreadsheet order: A1,B1,C1,D1,A2,... No arrows by default.
+    if (s.prefix !== e.prefix) return [];
+    const nStart = parseInt(s.number);
+    const nEnd = parseInt(e.number);
+    const singleLetters = s.letter.length === 1 && e.letter.length === 1;
+    for (let n = nStart; n <= nEnd; n++) {
+      if (modifier === "even" && n % 2 !== 0) continue;
+      if (modifier === "odd" && n % 2 === 0) continue;
+      if (singleLetters) {
+        for (let c = s.letter.charCodeAt(0); c <= e.letter.charCodeAt(0); c++) {
+          out.push({ code: `${s.prefix}-${String.fromCharCode(c)}${n}`, arrow: arrowOverride || "none" });
+        }
+      } else {
+        out.push({ code: `${s.prefix}-${s.letter}${n}`, arrow: arrowOverride || "none" });
+      }
     }
     return out;
   }
@@ -260,10 +364,12 @@ function analyzeBulkText(text, baseArrowRules) {
       const s = parseLoc(thru[1]);
       const e = parseLoc(thru[2]);
       const crossPrefix = s && e && s.shape === 4 && e.shape === 4 && s.prefix !== e.prefix;
-      // Inferred arrow for display (uses level of start when override absent)
-      const displayArrow = arrowOverride
-        || (s && s.shape === 4 ? arrowRules[s.level] : null)
-        || (s && s.shape === 3 ? "none" : "up");
+      // Inferred arrow for display (uses level of start when override absent).
+      // 4-part ranges follow the level rules; 3-part zone and 2-part cell ranges have no arrow.
+      let displayArrow = arrowOverride;
+      if (!displayArrow) {
+        displayArrow = s && s.shape === 4 ? (arrowRules[s.level] || "up") : "none";
+      }
       lineInfos.push({
         kind: "range",
         start: thru[1],
@@ -486,11 +592,7 @@ function cycleLineArrow(lineIndex, currentDir) {
 }
 
 async function bulkCsvUpload() {
-  const text = await window.api.openCsv();
-  if (text) {
-    switchTab("csv");
-    loadCsvData(text);
-  }
+  return importFromDialog(true);
 }
 
 // --- Manual ranges ---
@@ -698,32 +800,34 @@ async function previewLabels() {
 // --- Generate ---
 
 async function generatePdf() {
-  let fetchUrl, fetchBody;
+  let locations;
 
   if (activeTab === "csv" && csvLocations) {
     if (csvLocations.length === 0) {
       setStatus("No CSV data loaded.");
       return;
     }
-    fetchUrl = `${API_BASE}/generate-direct`;
-    fetchBody = JSON.stringify({ locations: csvLocations });
+    locations = csvLocations;
   } else if (activeTab === "bulk") {
-    const expanded = expandBulkText(getBulkText(), getArrowRules());
-    if (expanded.length === 0) {
+    locations = expandBulkText(getBulkText(), getArrowRules());
+    if (locations.length === 0) {
       setStatus("Nothing to generate. Paste at least one range.");
       return;
     }
-    fetchUrl = `${API_BASE}/generate-direct`;
-    fetchBody = JSON.stringify({ locations: expanded });
   } else {
-    const expanded = expandManualRows(getArrowRules());
-    if (expanded.length === 0) {
+    locations = expandManualRows(getArrowRules());
+    if (locations.length === 0) {
       setStatus("Enter at least one range.");
       return;
     }
-    fetchUrl = `${API_BASE}/generate-direct`;
-    fetchBody = JSON.stringify({ locations: expanded });
   }
+
+  // Unique job id so concurrent users (web hosting) get their own progress.
+  const jobId = (window.crypto && crypto.randomUUID)
+    ? crypto.randomUUID()
+    : `job-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+  const fetchUrl = `${API_BASE}/generate-direct`;
+  const fetchBody = JSON.stringify({ locations, jobId });
 
   setStatus("Generating PDF...");
   showProgressBar(true);
@@ -731,7 +835,7 @@ async function generatePdf() {
   // Poll progress while generating
   const progressInterval = setInterval(async () => {
     try {
-      const pRes = await fetch(`${API_BASE}/progress`);
+      const pRes = await fetch(`${API_BASE}/progress?job=${encodeURIComponent(jobId)}`);
       const p = await pRes.json();
       if (p.total > 0) {
         const pct = Math.round((p.current / p.total) * 100);

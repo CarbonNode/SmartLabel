@@ -3,6 +3,7 @@ One label per page, 12x4 inch labels for Zebra printers.
 Layout: arrows on left/right sides, large barcode top, big text bottom."""
 
 import io
+import re
 import barcode
 from barcode.writer import ImageWriter
 from PIL import Image
@@ -19,7 +20,13 @@ progress = {"current": 0, "total": 0, "done": False}
 
 
 def parse_location(loc_str):
-    """Parse a location string like K2-01-01-3 into components."""
+    """Parse a location string into components.
+
+    Three supported shapes:
+      4-part  K2-01-01-3   -> prefix / aisle / bay / level
+      3-part  K2-EW-001    -> prefix / zone / number
+      2-part  K1-A1        -> prefix / cell (a letter group + number, e.g. A1)
+    """
     parts = loc_str.strip().upper().split("-")
     if len(parts) == 4:
         return {
@@ -35,6 +42,16 @@ def parse_location(loc_str):
             "number": parts[2],
             "level": None,
         }
+    elif len(parts) == 2:
+        # Cell shape: prefix + fused letter/number cell like "A1".
+        m = re.match(r"^([A-Z]+)(\d+)$", parts[1])
+        if m:
+            return {
+                "prefix": parts[0],
+                "letter": m.group(1),
+                "number": m.group(2),
+                "level": None,
+            }
     return None
 
 
@@ -81,6 +98,22 @@ def generate_range(start, end, arrow_rules=None):
         for num in range(num_start, num_end + 1):
             loc_code = f"{prefix}-{zone}-{num:03d}"
             locations.append({"code": loc_code, "arrow": "up"})
+
+    elif "letter" in s and "letter" in e:
+        # Cell shape (e.g. K1-A1 THRU K1-D16). Iterate number OUTER, letter INNER
+        # so the output matches the spreadsheet order: A1,B1,C1,D1,A2,...
+        if s["prefix"] != e["prefix"]:
+            return []
+        prefix = s["prefix"]
+        num_start = int(s["number"])
+        num_end = int(e["number"])
+        single_letters = len(s["letter"]) == 1 and len(e["letter"]) == 1
+        for num in range(num_start, num_end + 1):
+            if single_letters:
+                for o in range(ord(s["letter"]), ord(e["letter"]) + 1):
+                    locations.append({"code": f"{prefix}-{chr(o)}{num}", "arrow": "none"})
+            else:
+                locations.append({"code": f"{prefix}-{s['letter']}{num}", "arrow": "none"})
 
     return locations
 
@@ -144,10 +177,18 @@ def generate_barcode_image(text):
     return out
 
 
-def generate_pdf(locations, output_path):
-    """Generate PDF: one 12x4 label per page."""
-    global progress
-    progress = {"current": 0, "total": len(locations), "done": False}
+def generate_pdf(locations, output_path, progress_target=None):
+    """Generate PDF: one 12x4 label per page.
+
+    progress_target: optional dict to report progress into (mutated in place).
+    When omitted, the module-level `progress` dict is used (single-user/desktop).
+    Multi-user callers pass a per-job dict so concurrent renders don't collide.
+    """
+    prog = progress_target if progress_target is not None else progress
+    # Mutate in place (do NOT rebind) so callers holding a reference see updates.
+    prog["current"] = 0
+    prog["total"] = len(locations)
+    prog["done"] = False
 
     c = canvas.Canvas(output_path, pagesize=(LABEL_W, LABEL_H))
 
@@ -175,7 +216,7 @@ def generate_pdf(locations, output_path):
         if i > 0:
             c.showPage()
 
-        progress["current"] = i + 1
+        prog["current"] = i + 1
 
         arrow_dir = loc["arrow"]
         has_arrows = arrow_dir in ("up", "down")
@@ -215,7 +256,7 @@ def generate_pdf(locations, output_path):
         c.drawString(text_x, text_y, text)
 
     c.save()
-    progress["done"] = True
+    prog["done"] = True
     return output_path
 
 

@@ -69,7 +69,7 @@
               </button>
             </div>
           </div>
-          <textarea id="bulk-text" oninput="onBulkInput()" onpaste="setTimeout(maybeAutoSwitchToPills, 50)" placeholder="Paste your batch here, one per line:&#10;&#10;K2-02-01-1 THRU K2-02-100-3&#10;K2-02-018-1 THRU K2-02-060-1 EVEN ONLY&#10;K2-04-072-2 THRU K3-04-078-2 EVEN ONLY {UP}&#10;K2-04-001-1 SINGLE LOCATION&#10;K2-EW-001 THRU K2-EW-050 {NONE}&#10;K2-01-01-1 THRU K2-01-100-3 TOP DOWN&#10;&#10;# Modifiers (any combination, end of line):&#10;#   EVEN ONLY / ODDS ONLY / EVEN AND ODDS&#10;#   SINGLE LOCATION&#10;#   TOP DOWN  (level 3, 2, 1 per bay) — opposite of default&#10;#   {UP} / {DOWN} / {NONE}  arrow override"></textarea>
+          <textarea id="bulk-text" oninput="onBulkInput()" onpaste="setTimeout(maybeAutoSwitchToPills, 50)" placeholder="Paste your batch here, one per line:&#10;&#10;K2-02-01-1 THRU K2-02-100-3&#10;K2-02-018-1 THRU K2-02-060-1 EVEN ONLY&#10;K2-04-072-2 THRU K3-04-078-2 EVEN ONLY {UP}&#10;K2-04-001-1 SINGLE LOCATION&#10;K2-EW-001 THRU K2-EW-050 {NONE}&#10;K1-A1 THRU K1-D16&#10;K2-01-01-1 THRU K2-01-100-3 TOP DOWN&#10;&#10;# Modifiers (any combination, end of line):&#10;#   EVEN ONLY / ODDS ONLY / EVEN AND ODDS&#10;#   SINGLE LOCATION&#10;#   TOP DOWN  (level 3, 2, 1 per bay) — opposite of default&#10;#   {UP} / {DOWN} / {NONE}  arrow override"></textarea>
         </div>
         <div id="bulk-pills-view" style="display:none">
           <div class="bulk-toolbar">
@@ -97,10 +97,10 @@
         <div id="csv-dropzone" ondragover="csvDragOver(event)" ondragleave="csvDragLeave(event)" ondrop="csvDrop(event)">
           <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
           <div>
-            <p class="drop-text">Drag &amp; drop a CSV file here</p>
-            <p class="drop-hint">Format: Location,Arrow (e.g. K2-02-01-1,DOWN)</p>
+            <p class="drop-text">Drag &amp; drop a CSV or Excel file here</p>
+            <p class="drop-hint">Location,Arrow (e.g. K2-02-01-1,DOWN) — or a prefix+cell sheet like K1, A1</p>
           </div>
-          <button class="btn-secondary" onclick="csvBrowse()">Browse for CSV</button>
+          <button class="btn-secondary" onclick="csvBrowse()">Browse for file</button>
         </div>
         <div id="csv-loaded" style="display:none">
           <div id="csv-summary"></div>
@@ -188,6 +188,7 @@
     </div>
   </div>
 
+  <script src="web-api.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

@@ -126,6 +126,24 @@
   <script>
     const SVG_NS = "http://www.w3.org/2000/svg";
 
+    // Desktop provides window.api (via preload). When hosted as a web app this
+    // page is just opened in a tab with no bridge, so fall back to the HTTP API.
+    const api = window.api || {
+      listExamples: async () => {
+        const r = await fetch("/api/examples");
+        return r.json();
+      },
+      downloadExample: async (name) => {
+        const a = document.createElement("a");
+        a.href = "/examples/" + encodeURIComponent(name);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        return name;
+      },
+    };
+
     function svg(pathSpecs, strokeWidth) {
       const s = document.createElementNS(SVG_NS, "svg");
       s.setAttribute("viewBox", "0 0 24 24");
@@ -172,7 +190,7 @@
     async function init() {
       let examples = [];
       try {
-        examples = await window.api.listExamples();
+        examples = await api.listExamples();
       } catch (e) {
         showEmpty("Failed to load examples.");
         return;
@@ -197,7 +215,7 @@
         btn.addEventListener("click", async () => {
           btn.disabled = true;
           setBtnContent(btn, downloadIcon(), "Saving…");
-          const saved = await window.api.downloadExample(entry.file);
+          const saved = await api.downloadExample(entry.file);
           btn.disabled = false;
           if (saved) {
             btn.classList.add("saved");
