@@ -69,7 +69,7 @@
               </button>
             </div>
           </div>
-          <textarea id="bulk-text" oninput="onBulkInput()" onpaste="setTimeout(maybeAutoSwitchToPills, 50)" placeholder="Paste your batch here, one per line:&#10;&#10;K2-02-01-1 THRU K2-02-100-3&#10;K2-02-018-1 THRU K2-02-060-1 EVEN ONLY&#10;K2-04-072-2 THRU K3-04-078-2 EVEN ONLY {UP}&#10;K2-04-001-1 SINGLE LOCATION&#10;K2-EW-001 THRU K2-EW-050 {NONE}&#10;K1-A1 THRU K1-D16&#10;K2-01-01-1 THRU K2-01-100-3 TOP DOWN&#10;&#10;# Modifiers (any combination, end of line):&#10;#   EVEN ONLY / ODDS ONLY / EVEN AND ODDS&#10;#   SINGLE LOCATION&#10;#   TOP DOWN  (level 3, 2, 1 per bay) — opposite of default&#10;#   {UP} / {DOWN} / {NONE}  arrow override"></textarea>
+          <textarea id="bulk-text" oninput="onBulkInput()" onpaste="setTimeout(onBulkPaste, 50)" placeholder="Paste your batch here, one per line:&#10;&#10;K2-02-01-1 THRU K2-02-100-3&#10;K2-02-018-1 THRU K2-02-060-1 EVEN ONLY&#10;K2-04-072-2 THRU K3-04-078-2 EVEN ONLY {UP}&#10;K2-04-001-1 SINGLE LOCATION&#10;K2-EW-001 THRU K2-EW-050 {NONE}&#10;K1-A1 THRU K1-D16&#10;K2-01-01-1 THRU K2-01-100-3 TOP DOWN&#10;&#10;# Tip: paste straight from a spreadsheet — two columns (K1 | A1) or a&#10;#   stacked list (K1, then A1 on the next line) auto-join to K1-A1.&#10;&#10;# Modifiers (any combination, end of line):&#10;#   EVEN ONLY / ODDS ONLY / EVEN AND ODDS&#10;#   SINGLE LOCATION&#10;#   TOP DOWN  (level 3, 2, 1 per bay) — opposite of default&#10;#   {UP} / {DOWN} / {NONE}  arrow override"></textarea>
         </div>
         <div id="bulk-pills-view" style="display:none">
           <div class="bulk-toolbar">

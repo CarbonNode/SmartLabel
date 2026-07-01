@@ -289,6 +289,61 @@ function expandRange(startStr, endStr, modifier, arrowRules, arrowOverride, leve
   return out;
 }
 
+// Normalize messy pasted data into canonical one-location-per-line form.
+// Handles the two real-world spreadsheet pastes Bulk Paste couldn't read:
+//   • two columns on one line (tab/comma/space):  "K1<tab>A1"  -> "K1-A1"
+//   • a prefix and its cell split across lines:    "K1" / "A1" -> "K1-A1"
+// Lines that already parse as a location, or carry range/modifier syntax
+// (THRU, EVEN, {UP}, TOP DOWN, ...), are left exactly as-is.
+function normalizeBulkText(text) {
+  const rawLines = text.split(/\r?\n/);
+  const isDirective = (t) =>
+    t === "" || t.startsWith("#") || t.startsWith("//") ||
+    /^AA?RROW\s+INFORMATION/i.test(t) ||
+    /^-\d+\s+(?:UP|DOWN|NONE)\s*$/i.test(t);
+  const isKeywordy = (t) =>
+    /[{}]/.test(t) ||
+    /\b(?:THRU|EVEN|ODDS?|SINGLE|LOCATION|TOP|BOTTOM|LEVELS|DESC|ASC|AND|ARROW|UP|DOWN|NONE)\b/i.test(t);
+  const endsInDigit = (s) => /\d$/.test(s);
+
+  const out = [];
+  for (let i = 0; i < rawLines.length; i++) {
+    const raw = rawLines[i];
+    const t = raw.trim();
+
+    if (isDirective(t) || isKeywordy(t)) { out.push(raw); continue; }
+    // Already a valid location on its own — keep (canonicalized to upper-case).
+    if (parseLoc(t)) { out.push(t.toUpperCase()); continue; }
+
+    const toks = t.split(/[\t,\s]+/).filter(Boolean);
+
+    // Columns on one line that join into a valid location (last part numeric).
+    if (toks.length >= 2 && endsInDigit(toks[toks.length - 1]) && parseLoc(toks.join("-"))) {
+      out.push(toks.join("-").toUpperCase());
+      continue;
+    }
+
+    // Bare fragment — pair with the next content line (e.g. "K1" then "A1").
+    if (toks.length === 1) {
+      let j = i + 1;
+      while (j < rawLines.length && rawLines[j].trim() === "") j++;
+      if (j < rawLines.length) {
+        const next = rawLines[j].trim();
+        if (!isDirective(next) && !isKeywordy(next) && !parseLoc(next) &&
+            next.split(/[\t,\s]+/).filter(Boolean).length === 1 &&
+            endsInDigit(next) && parseLoc(t + "-" + next)) {
+          out.push((t + "-" + next).toUpperCase());
+          i = j; // consume the paired line
+          continue;
+        }
+      }
+    }
+
+    out.push(raw); // leave anything else untouched
+  }
+  return out.join("\n");
+}
+
 function analyzeBulkText(text, baseArrowRules) {
   const arrowRules = Object.assign({}, baseArrowRules);
   const rawLines = text.split(/\r?\n/);
@@ -443,6 +498,16 @@ function maybeAutoSwitchToPills() {
 function onBulkInput() {
   // Live count while typing (in paste view) — does not auto-switch
   updateBulkCount();
+}
+
+// Fires just after a paste settles. Tidies spreadsheet-style pastes (vertical
+// prefix/cell pairs, or tab/comma columns) into canonical K1-A1 lines, then
+// shows the pill view. Clean pastes (ranges, codes) are left unchanged.
+function onBulkPaste() {
+  const ta = document.getElementById("bulk-text");
+  const normalized = normalizeBulkText(ta.value);
+  if (normalized !== ta.value) ta.value = normalized;
+  maybeAutoSwitchToPills();
 }
 
 function clearBulkText() {
